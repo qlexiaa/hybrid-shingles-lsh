@@ -41,6 +41,7 @@ dupdetect/
   experiment.py                 bootstrap evaluation over all (b, r) settings (CLI)
   report.py                     summary tables and the two figures used in the paper (CLI)
   inspect_classifier.py         classifier coefficients and thresholds per bootstrap (CLI)
+  no_classifier.py              F1 of each representation without the classifier (CLI)
   representation_analysis.py    exact-Jaccard comparison of representations (CLI)
 results/                        raw per-bootstrap results and summaries (sensitivity/ holds the q = 2, 4 runs)
 paper/                          LaTeX source (Springer LNCS), references, figure and compiled PDF
@@ -66,7 +67,10 @@ python -m dupdetect.report --results results --figures paper/figures
 # 4. Optional: exact-Jaccard comparison of the representations
 python -m dupdetect.representation_analysis
 
-# 5. Optional: sensitivity to the q-gram length (q = 2 and q = 4)
+# 5. Optional: F1 without the classifier (all candidates / similarity cut-off)
+python -m dupdetect.no_classifier
+
+# 6. Optional: sensitivity to the q-gram length (q = 2 and q = 4)
 python -m dupdetect.experiment --reps hybrid_q2 hybrid_q4 --no-all-pairs --out results/sensitivity
 ```
 
