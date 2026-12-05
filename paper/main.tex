@@ -1,0 +1,132 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+
+\newcommand{\githuburl}{https://github.com/qlexiaa/hybrid-shingles-lsh}
+
+\begin{document}
+
+\title{Hybrid Shingles for Scalable Product Duplicate Detection with Locality-Sensitive Hashing}
+\titlerunning{Hybrid Shingles for Scalable Product Duplicate Detection}
+\author{Alexia Chirita}
+\authorrunning{A. Chirita}
+\institute{Erasmus School of Economics, Erasmus University Rotterdam, The Netherlands}
+
+\maketitle
+
+\begin{abstract}
+Web shops describe the same product in different ways. To combine their data, we must find which descriptions belong to the same product. Comparing every pair is slow, because the number of pairs grows quadratically. We use locality-sensitive hashing (LSH) to compare only promising pairs. Our main idea is a new product representation, \emph{hybrid shingles}. We cut each model code into 3-letter pieces and add the other useful words of the title. The pieces let slightly different spellings of a code still match. The words help when a title has no code. A logistic regression then decides which candidate pairs are duplicates. We test the method on 1,624 televisions from four shops, with ten bootstraps. Comparing 1.2\% of all pairs finds 84\% of the duplicates and gives an F1 of 0.72. Comparing every pair gives 0.69. To find 90\% of the duplicates, the earlier model-word representation needs 8 times as many comparisons.
+\keywords{Duplicate detection \and Locality-sensitive hashing \and Minhashing \and Entity resolution \and Cold start.}
+\end{abstract}
+
+\section{Introduction}
+
+Shoppers who compare products online find information spread over many shops. Each shop uses its own titles and attribute names. To combine this information, we need \emph{duplicate detection}: finding descriptions of the very same product~\cite{elmagarmid2007survey,vanbezu2015msm}. The simple approach compares every pair. That does not scale. Our 1,624 televisions already give 1.32 million pairs, and only 399 of them are duplicates.
+
+Speed also matters for recommender systems. A new item has no ratings yet, which is the cold-start problem~\cite{schein2002coldstart,leskovec2020mmds}. If we can match it to a known duplicate, it can borrow that product's ratings right away. This only works if the match is found quickly, when the item arrives.
+
+Locality-sensitive hashing (LSH) gives this speed~\cite{indyk1998ann,leskovec2020mmds}. It gives each product a short signature and compares only products whose signatures collide. Earlier work built these signatures from \emph{model words}: title tokens that mix letters and digits~\cite{vandam2016msmp,hartveld2018msmpplus}. Model words have two problems. They only match when they are identical, so \texttt{UN60F7500AFXZA} and \texttt{UN60F7500} share nothing. And generic model words such as \texttt{1080p} or \texttt{120Hz} make unrelated televisions look alike. We propose \emph{hybrid shingles} to fix both problems. We implement minhashing and LSH ourselves. The code is at \url{\githuburl}.
+
+\section{Related Work}
+
+Duplicate detection is also called record linkage or entity resolution~\cite{elmagarmid2007survey}. To save time, most methods first select candidate pairs, a step called \emph{blocking}~\cite{christen2012indexing}. For Web products, MSM combines several similarity measures in a hierarchical clustering~\cite{vanbezu2015msm}. MSMP adds LSH on title model words to select candidates first~\cite{vandam2016msmp}. MSMP+ also takes model words from the key-value attributes~\cite{hartveld2018msmpplus}. LSH combines minhashing~\cite{broder1997resemblance} with banding~\cite{indyk1998ann,leskovec2020mmds}. Character $q$-grams are a common way to match strings with small spelling differences~\cite{gravano2001qgram}. We apply them to model codes.
+
+\section{Data}
+
+The data set has 1,624 television listings from Best Buy (773), Newegg (668), Amazon (163) and TheNerds (20). They describe 1,262 different models. We use the model identifier only to know the true answer. Most models appear once (933), some twice (300), a few three or four times (25 and 4). This gives 399 duplicate pairs among 1,317,876 pairs (0.03\%). Twelve duplicate pairs come from the same shop, so we keep same-shop pairs. The model code appears in 82\% of the titles. But for only 261 duplicate pairs is it in both titles. Many Best Buy titles look like ``Samsung -- 55'' Class / LED / 1080p / 120Hz / 3D / HDTV''.
+
+\section{Method}
+
+\subsection{Cleaning and Hybrid Shingles}
+
+First we clean the titles. We make them lower-case. We write units the same way: \texttt{55"}, \texttt{55-Inch} and \texttt{55 inch} all become \texttt{55inch}, and \texttt{120 Hz} becomes \texttt{120hz}. We remove shop names and words like ``refurbished''. We delete dashes, slashes and dots inside codes, so \texttt{LC-60LE650U} becomes \texttt{lc60le650u}.
+
+A word is a \emph{model code} if it has at least four characters, mixes letters and digits, and is not a unit such as \texttt{1080p} or \texttt{120hz}. Each listing $p$ becomes a set of pieces:
+\begin{equation}
+S(p) = \bigcup_{c \in C(p)} \{\, \texttt{c:}g \mid g \in Q_3(\#c\#) \,\} \;\cup\; \{\, \texttt{w:}t \mid t \in T(p) \setminus (C(p) \cup W) \,\}.
+\end{equation}
+Here $C(p)$ are the model codes and $Q_3(\#c\#)$ are the 3-letter pieces of a code, with \# marking its start and end. $T(p)$ are the title words, and $W$ is a list of 24 words that almost every television has (\texttt{hdtv}, \texttt{class}, \texttt{led}, \ldots). For example, ``Samsung 40'' 1080p 120Hz Smart LED HDTV -- UN40F6350A'' becomes the 3-letter pieces of \texttt{un40f6350a} plus \texttt{samsung}, \texttt{40inch}, \texttt{1080p} and \texttt{120hz}. A listing without a code still has its brand, size, resolution and refresh rate. So it can still meet its duplicate.
+
+\subsection{Minhashing and LSH}
+
+Two sets are similar if they share many pieces. We measure this with the Jaccard similarity $s$: shared pieces divided by all pieces. Comparing full sets is slow, so we use minhashing~\cite{broder1997resemblance}. Each piece gets a number $x$. Hash function $k$ maps it to $h_k(x) = (a_k x + b_k) \bmod P$, with $P = 2^{31}-1$ and random $a_k, b_k$. A listing keeps the smallest value per hash function. With $n=720$ hash functions, each listing becomes a signature of 720 numbers. Two signatures agree on a number with probability $s$.
+
+LSH then cuts each signature into $b$ bands of $r$ numbers. Two listings become a \emph{candidate pair} if one whole band is equal. This happens with probability $1-(1-s^r)^b$. That is an S-shaped curve: pairs above a threshold of about $(1/b)^{1/r}$ are almost always caught~\cite{leskovec2020mmds}. We try $r = 1, \ldots, 40$ with $b = \lfloor 720/r \rfloor$. A larger $r$ means a stricter threshold and fewer comparisons.
+
+\subsection{Classifying Candidate Pairs}
+
+LSH only proposes pairs. A logistic regression then decides if a pair is a duplicate. It uses twelve simple features: the minhash similarity; the overlap of code pieces, of title words and of attribute values; whether both titles share an identical code, or one has no code; whether the brands agree; whether the brand, screen size, refresh rate or resolution conflict; and whether both listings come from the same shop. We choose the decision threshold that gives the best F1 on the training data. Duplicates that LSH missed count as errors there too. We train a new classifier for each band setting, because looser settings bring more hard non-duplicates.
+
+\subsection{Why These Choices}
+
+Figure~\ref{fig:intuition} explains each choice. The numbers below use the exact Jaccard similarity of all 1.32 million pairs. LSH approximates this ranking.
+
+\emph{Representation.} Codes alone cannot find listings without a code. They get stuck at about 70\% of the duplicates. Title words alone need 7.1\% of the pairs to find 90\%. Together they need only 1.5\% (Fig.~\ref{fig:intuition}c). We remove words that describe every television, such as \texttt{hdtv} (in 83\% of titles) and \texttt{class} (59\%). Keeping them makes unrelated pairs look similar and raises the 1.5\% to 2.2\%. Why 3-letter pieces? With 2 letters, pieces like \texttt{55} appear in many unrelated codes. With 4 letters, one changed character breaks up to four pieces. In the full pipeline, $q=2$, 3 and 4 need 4.6\%, 3.5\% and 2.7\% of the comparisons to find 90\% of the duplicates. Their best F1 is 0.73, 0.73 and 0.72. So the choice matters little. We keep $q=3$, as in MSM~\cite{vanbezu2015msm}.
+
+\emph{Bands and rows.} Duplicates are usually very similar: half have a similarity above 0.69. Non-duplicates are not: 99\% stay below 0.33 (Fig.~\ref{fig:intuition}a). A good threshold sits between these groups (Fig.~\ref{fig:intuition}b). At $r=5$ the threshold is 0.37. Above it lie 73\% of the duplicates but only 0.6\% of the non-duplicates. At $r=8$ (threshold 0.57) we compare four times fewer non-duplicates but lose another 8\% of the duplicates. At $r=3$ (threshold 0.16) we let nine times more non-duplicates through. We use 720 hash functions because the similarity estimate is then accurate to about $\pm 0.02$, 720 splits into many band sizes, and all signatures take only 0.3\,s.
+
+\emph{Classifier.} At $r=5$ only 2\% of the candidates are duplicates. So the predicted probabilities are low, and the best threshold is 0.26, not 0.5. Figure~\ref{fig:intuition}d shows what the classifier relies on. Overlapping code pieces and the same brand point to a duplicate. Different shops are expected for duplicates, so same-shop pairs are pushed down, as are different screen sizes. ``A title has no code'' gets a high weight. It cancels the zero code overlap of such pairs, so a missing code is not punished like a wrong code.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/intuition.pdf}
+\caption{Why the method works. (a) Jaccard similarity of duplicate and non-duplicate pairs (share of each group, log scale), with the LSH thresholds for $r=5$ and $r=8$. (b) Chance that a pair becomes a candidate, with $b=\lfloor 720/r \rfloor$. (c) Share of duplicates found when pairs are compared from most to least similar, for parts and variants of the representation. (d) Standardised logistic-regression weights at $r=5$, mean and s.d.\ over ten bootstraps.}
+\label{fig:intuition}
+\end{figure}
+
+\section{Evaluation Set-up}
+
+We use ten bootstraps. Each draws 1,624 listings with replacement. The listings drawn (about 63\%) are the training set. The others are the test set (on average 597 listings with 54 duplicate pairs). Let $D$ be the duplicate pairs, $C$ the candidate pairs and $N$ all pairs in the test set. We report the fraction of comparisons $|C|/N$, pair quality $\mathrm{PQ} = |C \cap D| / |C|$ and pair completeness $\mathrm{PC} = |C \cap D| / |D|$. F1$^*$ is the harmonic mean of PQ and PC. F1 measures the final predictions over all test pairs, so a duplicate that LSH misses counts as an error. We average over the bootstraps. To compare representations fairly, we run the same pipeline with title model words (as in MSMP~\cite{vandam2016msmp}) and with title plus attribute model words (as in MSMP+~\cite{hartveld2018msmpplus}). We also classify all test pairs without LSH, as a reference.
+
+\section{Results}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/curves.pdf}
+\caption{PQ, PC, F1$^*$ and F1 against the fraction of comparisons (log scale), averaged over ten bootstraps. Each point is one band setting ($r = 1, \ldots, 40$).}
+\label{fig:curves}
+\end{figure}
+
+Figure~\ref{fig:curves} shows the trade-off. Fewer rows per band means more comparisons: PC goes up and PQ goes down. With hybrid shingles, comparing 1.2\% of the pairs ($r=5$) finds 84\% of the duplicates. Comparing 3.5\% ($r=4$) finds 90\%. At $r=3$, about a tenth of the pairs, LSH misses almost none.
+
+F1$^*$ is highest at $r=16$, with only 0.03\% of the pairs compared. But there more than half of the duplicates are lost, so F1$^*$ is a poor guide. F1 rises until about 0.2\% of the comparisons. After that it stays between 0.70 and 0.73. This is slightly \emph{better} than comparing every pair (0.69). Why? The extra duplicates found by loose settings are mostly pairs where one title has no code. The classifier rarely accepts those anyway: its recall stays below 0.69. The extra non-duplicates only make its job harder. So LSH removes over 99\% of the comparisons ($r=6$ to 8) without losing quality. Classifying the candidates at $r=5$ takes 0.02\,s instead of 1.2\,s.
+
+\begin{table}[t]
+\centering
+\caption{Representations in one pipeline: fraction of comparisons (\%) to find 90\% of duplicates when ranking by exact Jaccard similarity, and with LSH to find 80\% or 90\%; best mean F1 and its fraction (\%); F1 with all pairs.}
+\label{tab:reps}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & Exact & \multicolumn{2}{c}{LSH} & \multicolumn{2}{c}{Best F1} & All pairs \\
+\cmidrule(lr){2-2}\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-7}
+Representation & PC 0.9 & PC 0.8 & PC 0.9 & F1 & Frac. & F1 \\
+\midrule
+Hybrid shingles (ours) & 1.5 & 1.2 & 3.5 & 0.731 & 3.5 & 0.694 \\
+Title model words & 16.7 & 17.5 & 29.2 & 0.706 & 63.0 & 0.697 \\
+Title + KV model words & 33.4 & 50.2 & 50.2 & 0.705 & 93.7 & 0.707 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:reps} compares the representations. To find 90\% of the duplicates, title model words need 29.2\% of the comparisons. That is 8 times more than hybrid shingles. Title plus attribute model words need 50.2\%. The exact similarities show the same order, so the gap comes from the representation, not from LSH. With enough comparisons, all three reach an F1 of about 0.70, because they share the classifier. But hybrid shingles get there with 0.23\% of the comparisons. Title model words need 63\% and title plus attribute model words 94\%.
+
+The published MSMP+ finds about 80\% of the duplicates with 10\% of the comparisons and reaches an F1 of 0.49 with 5\%~\cite{hartveld2018msmpplus}. We find 99\% with 10.3\% and reach 0.73 with 3.5\%. Most of the F1 gain comes from our classifier, not our representation: MSMP+ decides with MSM clustering, while model words with our classifier also reach about 0.70. MSMP+ is also scored on the bootstrap samples, not on held-out products. So this comparison is only indicative.
+
+\section{Discussion and Conclusion}
+
+The method has three limits. First, almost a fifth of the titles have no model code. LSH still finds these listings through their title words, but the classifier rarely accepts them. This keeps recall near 0.7. Second, each test set has only about 54 duplicate pairs, so F1 varies by about 0.04 between bootstraps. Third, the code rule and stop words were made for televisions and need changes for other products.
+
+A new listing needs only its own signature and $b$ bucket look-ups. So it can be matched the moment it arrives, as the cold-start case needs.
+
+In short, cutting model codes into 3-letter pieces and adding the useful title words makes LSH much more selective than model words. With about 1\% of the comparisons, the method finds 84\% of the duplicates. Its F1 is at least as high as when comparing all pairs.
+
+\bibliographystyle{splncs04}
+\bibliography{references}
+\end{document}
