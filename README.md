@@ -54,7 +54,7 @@ Python 3.10 or newer.
 ```bash
 pip install -r requirements.txt
 
-# 1. Bootstrap experiment: roughly an hour for all three representations on a laptop,
+# 1. Bootstrap experiment: roughly an hour for all three representations on a 2-core machine,
 #    about 15 minutes with --reps hybrid. Writes results/runs_<representation>.csv
 python -m dupdetect.experiment --bootstraps 10 --out results
 

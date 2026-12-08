@@ -36,7 +36,7 @@ def plot_curves(summary: pd.DataFrame, path: Path) -> None:
     plt.rcParams.update({"font.size": 7.5, "axes.spines.top": False, "axes.spines.right": False,
                          "axes.edgecolor": "#888888", "axes.labelcolor": "#222222",
                          "xtick.color": "#555555", "ytick.color": "#555555"})
-    fig, axes = plt.subplots(2, 2, figsize=(4.8, 2.6), sharex=True)
+    fig, axes = plt.subplots(2, 2, figsize=(4.8, 2.35), sharex=True)
     for ax, (m, title) in zip(axes.ravel(), METRICS):
         for rep in [r for r in STYLE if r in set(summary.representation)]:
             s = summary[(summary.representation == rep) & (summary.rows > 0)]
